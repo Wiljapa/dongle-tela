@@ -25,4 +25,4 @@ dados (sem MISO). O I2C0 e o SPI1 da placa ficam desligados.
 - O bootloader UF2 das nice!nano/Pro Micro só completa a gravação se o firmware terminar abaixo de
   `0xAD000` (~540 KB de código). Conferir o endereço final do `.uf2` antes de gravar.
 - Sem botão de reset: bootloader = encostar `RST` no `GND` duas vezes.
-- `mipi-max-frequency` está em 30 MHz, que o driver reduz para 16 MHz. 32 MHz foi compilado mas ainda não testado.
+- SPI da tela a 32 MHz (`mipi-max-frequency = 32000000`), testado e estável com fios curtos. O driver Zephyr usa a maior frequência suportada que não ultrapasse a pedida; 30 MHz virava 16 MHz.
