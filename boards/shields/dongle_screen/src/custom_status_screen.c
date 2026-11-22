@@ -48,7 +48,25 @@ LOG_MODULE_DECLARE(zmk, CONFIG_ZMK_LOG_LEVEL);
 #define C_PINK 0xFF5C8A
 #define C_VIOLET 0xB07CFF
 
-static const uint32_t layer_colors[] = {C_BLUE, C_AMBER, C_GREEN, C_PINK};
+/* Paletas: cor das camadas 0..3 e das demais (índice 4). As 4 primeiras também pintam os chips GUI/CTL/ALT/SFT. */
+#define N_PAL 5
+#define N_PAL_COLORS 5
+static const char *pal_names[N_PAL] = {"NEON", "OCEANO", "FOGO", "FLORESTA", "MONO"};
+static const uint32_t palettes[N_PAL][N_PAL_COLORS] = {
+    {C_BLUE, C_AMBER, C_GREEN, C_PINK, C_VIOLET},           /* NEON (original) */
+    {0x2EC4FF, 0x5B8CFF, 0x2EE6D6, 0x8E7CFF, 0x6FE7FF},     /* OCEANO */
+    {0xFF5C3A, 0xFFB020, 0xFF8A3D, 0xFF4D7A, 0xFFD166},     /* FOGO */
+    {0x2EE6A6, 0x8BE04E, 0x2FB36B, 0xC6E85A, 0x4FD1C5},     /* FLORESTA */
+    {0xE8ECF5, 0xB8C2DA, 0x8FA0C4, 0x6B7DA8, 0xFFFFFF},     /* MONO */
+};
+static uint8_t palette;
+static volatile bool palette_changed;
+static uint8_t cur_layer;
+
+static inline uint32_t pal_color(int idx) /* idx 0..3 = camadas/chips; 4 = demais camadas */
+{
+    return palettes[palette][idx < N_PAL_COLORS ? idx : N_PAL_COLORS - 1];
+}
 
 #define N_BAT 2
 #define N_MOD 4
@@ -61,7 +79,6 @@ static lv_obj_t *mod_chip[N_MOD], *mod_text[N_MOD];
 static lv_obj_t *bat_bar[N_BAT], *bat_label[N_BAT];
 static int8_t last_bat_level[N_BAT] = {-1, -1};
 
-static const uint32_t mod_colors[N_MOD] = {C_BLUE, C_AMBER, C_GREEN, C_PINK};
 static const char *mod_names[N_MOD] = {"GUI", "CTL", "ALT", "SFT"};
 static const uint8_t mod_masks[N_MOD] = {
     MOD_LGUI | MOD_RGUI, MOD_LCTL | MOD_RCTL, MOD_LALT | MOD_RALT, MOD_LSFT | MOD_RSFT};
@@ -146,7 +163,8 @@ static void layer_slide_exec(void *var, int32_t v)
 
 static void layer_update_cb(struct layer_state s)
 {
-    uint32_t color = s.index < ARRAY_SIZE(layer_colors) ? layer_colors[s.index] : C_VIOLET;
+    cur_layer = s.index;
+    uint32_t color = pal_color(s.index);
     char text[16];
 
     if (s.name != NULL && s.name[0] != '\0')
@@ -335,6 +353,10 @@ static int style_listener(const zmk_event_t *eh)
     {
         style_changed = true;
     }
+    if (ev != NULL && ev->state && ev->keycode == CONFIG_DONGLE_SCREEN_PALETTE_KEYCODE)
+    {
+        palette_changed = true;
+    }
     return ZMK_EV_EVENT_BUBBLE;
 }
 
@@ -468,11 +490,42 @@ static void anim_timer_cb(lv_timer_t *timer)
             v = CLAMP(v, 0, 255);
             mod_t[i] = (uint8_t)v;
             lv_obj_set_style_bg_color(
-                mod_chip[i], lv_color_mix(lv_color_hex(mod_colors[i]), lv_color_hex(C_DIM), mod_t[i]),
+                mod_chip[i], lv_color_mix(lv_color_hex(pal_color(i)), lv_color_hex(C_DIM), mod_t[i]),
                 0);
             lv_obj_set_style_text_color(
                 mod_text[i], lv_color_mix(lv_color_hex(C_BG), lv_color_hex(C_MUTED), mod_t[i]), 0);
         }
+    }
+
+    /* troca de paleta pela tecla do teclado: a cor da camada faz transição e os chips são repintados */
+    if (palette_changed)
+    {
+        palette_changed = false;
+        palette = (palette + 1) % N_PAL;
+
+        layer_fade.from = accent_now;
+        layer_fade.to = lv_color_hex(pal_color(cur_layer));
+        lv_anim_t pa;
+        lv_anim_init(&pa);
+        lv_anim_set_var(&pa, layer_strip);
+        lv_anim_set_exec_cb(&pa, layer_fade_exec);
+        lv_anim_set_values(&pa, 0, 255);
+        lv_anim_set_duration(&pa, 300);
+        lv_anim_set_path_cb(&pa, lv_anim_path_ease_in_out);
+        lv_anim_start(&pa);
+
+        for (int i = 0; i < N_MOD; i++)
+        {
+            lv_obj_set_style_bg_color(
+                mod_chip[i], lv_color_mix(lv_color_hex(pal_color(i)), lv_color_hex(C_DIM), mod_t[i]), 0);
+        }
+
+        char txt[32];
+        snprintf(txt, sizeof(txt), "PALETA: %s", pal_names[palette]);
+        lv_label_set_text(toast_label, txt);
+        lv_obj_clear_flag(toast_label, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_set_style_text_opa(toast_label, LV_OPA_COVER, 0);
+        toast_ticks = 36;
     }
 
     /* troca de estilo pela tecla do teclado */

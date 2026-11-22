@@ -80,6 +80,12 @@ config DONGLE_SCREEN_ANIM_KEYCODE
       112 = F21. Coloque &kp F21 numa tecla do teclado para alternar:
       equalizador, ondas por tecla, os dois, nenhuma.
 
+config DONGLE_SCREEN_PALETTE_KEYCODE
+    int "Keycode (HID) que troca a paleta de cores da tela"
+    default 111
+    help
+      111 = F20. Coloque &kp F20 numa tecla do teclado para trocar a paleta.
+
 config DONGLE_SCREEN_HORIZONTAL
     bool "Screen orientation"
     default y
