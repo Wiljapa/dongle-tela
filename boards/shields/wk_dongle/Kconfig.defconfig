@@ -1,0 +1,6 @@
+if SHIELD_WK_DONGLE
+
+config ZMK_KEYBOARD_NAME
+    default "WK Dongle"
+
+endif

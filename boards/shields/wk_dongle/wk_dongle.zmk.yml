@@ -1,0 +1,8 @@
+file_format: "1"
+id: wk_dongle
+name: WK Dongle
+type: shield
+url: https://zmk.dev/docs/hardware-integration/dongle
+requires: [pro_micro]
+features:
+  - keys
