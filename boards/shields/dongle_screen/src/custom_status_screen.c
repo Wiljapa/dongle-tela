@@ -1,5 +1,5 @@
 /*
- * Tela do dongle (paisagem, 280x240), colorida.
+ * Tela do dongle (paisagem, 280x240; ou 240x135 com CONFIG_DONGLE_SCREEN_SMALL), colorida.
  *
  * Estrutura de eventos baseada no YADS (janpfischer/zmk-dongle-screen) e no ZMK, ambos MIT.
  * O visual (cartões, cores por camada, chips de modificador, barras de bateria) é nosso.
@@ -84,10 +84,22 @@ static const uint8_t mod_masks[N_MOD] = {
     MOD_LGUI | MOD_RGUI, MOD_LCTL | MOD_RCTL, MOD_LALT | MOD_RALT, MOD_LSFT | MOD_RSFT};
 
 /* ---------- estado das animações ---------- */
+#if IS_ENABLED(CONFIG_DONGLE_SCREEN_SMALL)
+/* tela 1,14" em paisagem: 240x135 */
+#define SCR_W 240
+#define SCR_H 135
+#define N_EQ 10
+#define EQ_MIN_H 3
+#define EQ_MAX_H 36
+#define EQ_BASE_Y 58 /* relativo ao cartão da camada (66 px de altura) */
+#else
+#define SCR_W 280
+#define SCR_H 240
 #define N_EQ 12
 #define EQ_MIN_H 4
 #define EQ_MAX_H 84
 #define EQ_BASE_Y 98 /* relativo ao cartão da camada (104 px de altura) */
+#endif
 static lv_obj_t *eq_bar[N_EQ];
 static uint8_t eq_h[N_EQ];
 static int wpm_now;
@@ -286,7 +298,11 @@ static int toast_ticks;
 
 /* ---------- reação a cada tecla ---------- */
 #define N_RIP 6
+#if IS_ENABLED(CONFIG_DONGLE_SCREEN_SMALL)
+#define RIP_MAX_R 40
+#else
 #define RIP_MAX_R 72
+#endif
 static struct
 {
     lv_obj_t *obj;
@@ -302,6 +318,17 @@ static volatile uint8_t pq_w, pq_r;
 static void pos_to_xy(int pos, int *x, int *y)
 {
     int row, idx, fx;
+
+#if IS_ENABLED(CONFIG_DONGLE_SCREEN_SMALL)
+    /* wk42: 0..35 = 3 fileiras de 12, 36..38 polegares esq., 39..41 polegares dir., 42 = dial */
+    if (pos < 36) { row = pos / 12; idx = pos % 12; }
+    else if (pos < 39) { row = 3; idx = pos - 36 + 3; }
+    else if (pos < 42) { row = 3; idx = pos - 39 + 6; }
+    else { row = 3; idx = 6; }
+    fx = (2 * idx + 1) * 1000 / 24;
+    *x = fx * SCR_W / 1000;
+    *y = 12 + row * 36;
+#else
 
     if (pos < 12) { row = 0; idx = pos; }
     else if (pos < 24) { row = 1; idx = pos - 12; }
@@ -327,6 +354,7 @@ static void pos_to_xy(int pos, int *x, int *y)
 
     *x = fx * 280 / 1000;
     *y = 30 + row * 45;
+#endif
 }
 
 static int keys_listener(const zmk_event_t *eh)
@@ -560,7 +588,16 @@ static void anim_timer_cb(lv_timer_t *timer)
         if (toast_ticks == 0)
         {
             lv_obj_add_flag(toast_label, LV_OBJ_FLAG_HIDDEN);
+#if IS_ENABLED(CONFIG_DONGLE_SCREEN_SMALL)
+            lv_obj_clear_flag(wpm_label, LV_OBJ_FLAG_HIDDEN);
+#endif
         }
+#if IS_ENABLED(CONFIG_DONGLE_SCREEN_SMALL)
+        else
+        {
+            lv_obj_add_flag(wpm_label, LV_OBJ_FLAG_HIDDEN);
+        }
+#endif
     }
 
     /* teclas apertadas: nascem ondas (se o estilo tiver ondas) */
@@ -652,6 +689,69 @@ lv_obj_t *zmk_display_status_screen()
     lv_obj_set_style_bg_opa(screen, LV_OPA_COVER, LV_PART_MAIN);
     lv_obj_clear_flag(screen, LV_OBJ_FLAG_SCROLLABLE);
 
+#if IS_ENABLED(CONFIG_DONGLE_SCREEN_SMALL)
+    /* ---- layout 240x135: conexão + 2 baterias em cima, camada no meio, modificadores embaixo ---- */
+    lv_obj_t *conn = make_box(screen, 4, 4, 68, 26, C_CARD, 8);
+    transport_dot = make_box(conn, 8, 8, 10, 10, C_MUTED, 5);
+    transport_label = make_label(conn, &lv_font_montserrat_14, C_TEXT);
+    lv_obj_align(transport_label, LV_ALIGN_LEFT_MID, 24, 0);
+    lv_label_set_text(transport_label, "--");
+
+    for (int i = 0; i < N_BAT; i++)
+    {
+        lv_obj_t *box = make_box(screen, 76 + i * 82, 4, 78, 26, C_CARD, 8);
+
+        bat_bar[i] = lv_bar_create(box);
+        lv_obj_set_size(bat_bar[i], 24, 8);
+        lv_obj_align(bat_bar[i], LV_ALIGN_LEFT_MID, 6, 0);
+        lv_bar_set_range(bat_bar[i], 0, 100);
+        lv_bar_set_value(bat_bar[i], 0, LV_ANIM_OFF);
+        lv_obj_set_style_bg_color(bat_bar[i], lv_color_hex(C_DIM), LV_PART_MAIN);
+        lv_obj_set_style_bg_opa(bat_bar[i], LV_OPA_COVER, LV_PART_MAIN);
+        lv_obj_set_style_radius(bat_bar[i], 4, LV_PART_MAIN);
+        lv_obj_set_style_bg_color(bat_bar[i], lv_color_hex(C_MUTED), LV_PART_INDICATOR);
+        lv_obj_set_style_bg_opa(bat_bar[i], LV_OPA_COVER, LV_PART_INDICATOR);
+        lv_obj_set_style_radius(bat_bar[i], 4, LV_PART_INDICATOR);
+
+        bat_label[i] = make_label(box, &lv_font_montserrat_14, C_MUTED);
+        lv_label_set_text(bat_label[i], "--");
+        lv_obj_align(bat_label[i], LV_ALIGN_RIGHT_MID, -5, 0);
+    }
+
+    lv_obj_t *card = make_box(screen, 4, 34, 232, 66, C_CARD, 10);
+    layer_card = card;
+    lv_obj_set_style_border_width(card, 2, 0);
+    lv_obj_set_style_border_color(card, lv_color_hex(C_BLUE), 0);
+    lv_obj_set_style_border_opa(card, LV_OPA_COVER, 0);
+    layer_strip = make_box(card, 8, 8, 6, 46, C_BLUE, 3);
+    for (int i = 0; i < N_EQ; i++)
+    {
+        eq_h[i] = EQ_MIN_H;
+        eq_bar[i] = make_box(card, 124 + i * 10, EQ_BASE_Y - EQ_MIN_H, 6, EQ_MIN_H, C_BLUE, 3);
+    }
+    layer_small = make_label(card, &lv_font_montserrat_14, C_MUTED);
+    lv_obj_align(layer_small, LV_ALIGN_TOP_LEFT, 22, 3);
+    lv_label_set_text(layer_small, "CAMADA 0");
+    layer_label = make_label(card, &lv_font_montserrat_28, C_BLUE);
+    lv_obj_align(layer_label, LV_ALIGN_LEFT_MID, 22, 9);
+    lv_label_set_text(layer_label, "--");
+    wpm_label = make_label(card, &lv_font_montserrat_14, C_MUTED);
+    lv_obj_align(wpm_label, LV_ALIGN_TOP_RIGHT, -8, 3);
+    lv_label_set_text(wpm_label, "0 WPM");
+
+    for (int i = 0; i < N_MOD; i++)
+    {
+        mod_chip[i] = make_box(screen, 4 + i * 59, 104, 55, 27, C_DIM, 6);
+        mod_text[i] = make_label(mod_chip[i], &lv_font_montserrat_14, C_MUTED);
+        lv_label_set_text(mod_text[i], mod_names[i]);
+        lv_obj_center(mod_text[i]);
+    }
+
+    toast_label = make_label(card, &lv_font_montserrat_14, C_TEXT);
+    lv_obj_align(toast_label, LV_ALIGN_TOP_RIGHT, -8, 3);
+    lv_label_set_text(toast_label, "");
+    lv_obj_add_flag(toast_label, LV_OBJ_FLAG_HIDDEN);
+#else
     /* barra de cima: conexão (esquerda) e WPM (direita) */
     lv_obj_t *conn = make_box(screen, 10, 8, 110, 34, C_CARD, 10);
     transport_dot = make_box(conn, 12, 12, 10, 10, C_MUTED, 5);
@@ -723,6 +823,7 @@ lv_obj_t *zmk_display_status_screen()
     lv_obj_align(toast_label, LV_ALIGN_TOP_RIGHT, -14, 12);
     lv_label_set_text(toast_label, "");
     lv_obj_add_flag(toast_label, LV_OBJ_FLAG_HIDDEN);
+#endif
 
     /* ondas por tecla: círculos só com borda, criados por último para ficarem por cima */
     for (int i = 0; i < N_RIP; i++)

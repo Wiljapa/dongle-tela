@@ -86,6 +86,12 @@ config DONGLE_SCREEN_PALETTE_KEYCODE
     help
       111 = F20. Coloque &kp F20 numa tecla do teclado para trocar a paleta.
 
+config DONGLE_SCREEN_SMALL
+    bool "Layout compacto para tela 1,14 pol (240x135 em paisagem)"
+    default n
+    help
+      Usa o layout pequeno (dongle do wk42). Desligado = layout 280x240 da tela 1,69 pol.
+
 config DONGLE_SCREEN_HORIZONTAL
     bool "Screen orientation"
     default y
